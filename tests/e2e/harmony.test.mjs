@@ -1,5 +1,5 @@
 // Harmony: circle of fifths, suggestions with key, legend, paths to the ending,
-// cadence cards (+ append / To track), minor, agent.
+// cadence cards (+ straight into the track, four-part, every chord a unit), minor, agent.
 import { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { startApp, makeTest, sleep } from "./harness.mjs";
@@ -20,9 +20,10 @@ after(async () => {
 const sketch = () => app.eval(() => T.$$(".hc-chips .hc-chip:not(.cand) b").map((b) => b.textContent));
 const toast = () => app.eval(() => T.$(".toast")?.textContent ?? "");
 
-/** Reset the progression to the tonic. */
+/** A new project and the progression back to the tonic (chords now go straight into the track). */
 async function clearSketch() {
-  await app.clickOn(".hc-actions .btn", { text: "Leeren" });
+  await app.reset();
+  await app.clickOn(".hc-actions .btn.ghost");
   await app.waitFor(() => T.$$(".hc-chips .hc-chip b").length === 1, { what: "Verlauf nur Tonika" });
 }
 
@@ -105,13 +106,15 @@ test("mouse over a path draws it numbered into the circle, click holds it", asyn
   assert.equal(await app.eval(() => T.$$(".hc-route").length), 0);
 });
 
-test("“+” on a path appends its chords to the progression", async () => {
+test("“+” on a path puts its chords straight into the track – the progression is that clip", async () => {
   await clearSketch();
   const chords = await app.eval(() => [...T.$(".hc-path").querySelectorAll(".hc-pchip b")].slice(1).map((b) => b.textContent));
   await app.clickOn(".hc-path .hc-pbtns .btn.blue");
-  await app.waitFor((n) => T.$$(".hc-chips .hc-chip b").length === 1 + n, { what: "Verlauf verlängert" }, chords.length);
+  await app.waitFor((n) => T.$$(".hc-chips .hc-chip[data-chord]").length === 1 + n, { what: "Verlauf = Clip" }, chords.length);
   assert.deepEqual(await sketch(), ["C", ...chords]);
-  assert.match(await toast(), /an den Verlauf angehängt/);
+  assert.match(await toast(), /Akkorde? in die Spur/);
+  const t = await app.eval(() => T.st.snapshot.peek().project.tracks.find((t) => t.name === "Akkorde"));
+  assert.equal(new Set(t.clips[0].source.notes.map((n) => n.chord)).size, 1 + chords.length, "every chord a unit of its own");
 });
 
 test("cadence card “+ Append”: chords visibly appear in the progression (bug report)", async () => {
@@ -121,11 +124,11 @@ test("cadence card “+ Append”: chords visibly appear in the progression (bug
     return { name: c.querySelector("b").textContent, chords: [...c.querySelectorAll(".hc-pchip b")].map((b) => b.textContent) };
   });
   // Button is far down – before that the progression has scrolled out of view
-  await app.clickOn(".hc-cadcard .btn.blue", { text: "anhängen" });
+  await app.clickOn(".hc-cadcard .btn.blue", { text: "nhängen" });
   await app.waitFor(() => T.$$(".hc-chips .hc-chip b").length > 1, { what: "Verlauf verlängert" });
   const expect = card.chords[0] === "C" ? card.chords : ["C", ...card.chords];
   assert.deepEqual(await sketch(), expect, `${card.name}: ${card.chords.join(" ")}`);
-  assert.match(await toast(), new RegExp(`${card.name}: \\d Akkorde an den Verlauf angehängt`));
+  await app.waitFor((name) => new RegExp(`${name}: \\d Akkorde in die Spur`).test(T.$(".toast")?.textContent ?? ""), { what: "Meldung" }, card.name);
   assert.ok(await app.eval(() => T.$$(".hc-chip.new").length) > 0, "neue Akkorde leuchten auf");
   await app.waitFor(() => {
     const r = T.$(".hc-sketch").getBoundingClientRect();
@@ -134,12 +137,12 @@ test("cadence card “+ Append”: chords visibly appear in the progression (bug
   }, { what: "Verlauf im Bild" });
 });
 
-test("cadence card “To track”: append and immediately write four-part into the track", async () => {
-  await app.reset();
+test("cadence card: written four-part into the track, every chord in the track", async () => {
   await clearSketch();
-  await app.clickOn(".hc-cadcard .btn", { text: "In Spur" });
+  await app.clickOn(".hc-cadcard .btn.blue", { text: "nhängen" });
   const t = await app.waitFor(() => T.st.snapshot.peek().project.tracks.find((t) => t.name === "Akkorde") ?? null, { what: "Spur Akkorde" });
-  // the whole not-yet-written progression gets written: tonic + cadence
+  await app.waitFor(() => T.$$(".hc-chips .hc-chip[data-chord]").length > 1, { what: "Verlauf = Clip" });
+  // the tonic it started with + the cadence
   const chords = (await sketch()).length;
   const notes = t.clips.reduce((a, c) => a + c.source.notes.length, 0);
   assert.equal(notes, 4 * chords, `${chords} Akkorde × 4 Stimmen`);

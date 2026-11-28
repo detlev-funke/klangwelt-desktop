@@ -345,6 +345,27 @@ test("agent: fields, starting points and course", async () => {
   assert.ok((await len(1)) > (await len(0)) + 0.2, "mächtig klingt länger");
 });
 
+test("brass and woodwinds: chosen like every instrument, their instruments are the starting points", async () => {
+  await app.reset();
+  await app.eval(async () => {
+    await T.st.run({ type: "addTrack", track: { id: 0, name: "Bläser", kind: "instrument" } });
+    T.st.selection.value = { trackId: T.st.snapshot.peek().project.tracks.at(-1).id, clipId: null };
+    T.st.showPanel("klang");
+  });
+  await app.waitFor(() => T.$$(".snd-kinds .seg-btn").some((b) => b.textContent === "Blechbläser"), { what: "Blechbläser" });
+  await app.clickOn(".snd-kinds .seg-btn", { text: "Blechbläser" });
+  await app.waitFor(() => T.st.snapshot.peek().project.tracks.at(-1).instrument?.kind === "brass", { what: "brass" });
+  await app.waitFor(() => T.$$(".snd-mark").some((e) => (e.textContent || e.title).includes("Posaune")), { what: "Posaune" });
+  await app.eval(() => [...document.querySelectorAll(".snd-mark")].find((e) => (e.textContent || e.title).includes("Posaune")).click());
+  await app.waitFor(() => T.st.snapshot.peek().project.tracks.at(-1).instrument.preset === "Posaune", { what: "Posaune gewählt" });
+  await app.clickOn(".snd-kinds .seg-btn", { text: "Holzbläser" });
+  await app.waitFor(() => T.st.snapshot.peek().project.tracks.at(-1).instrument?.kind === "woodwind", { what: "woodwind" });
+  // the agent sees both with their starting points
+  const list = await app.mcp("list_instruments", {});
+  const text = JSON.stringify(list);
+  for (const n of ["brass", "woodwind", "Trompete", "Tuba", "Flöte", "Klarinette"]) assert.ok(text.includes(n), n);
+});
+
 test("no errors in the window", () => {
   assert.deepEqual(app.errors, []);
 });

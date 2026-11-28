@@ -2,7 +2,8 @@
 // switch "Keys: drum kit | pitch" in the Sound window plays every key by
 // pitch – audible in playback, at the right pitch in the exported WAV, the same
 // via the agent; the track shows what its keys play, the rhythm window only
-// offers drum tracks in the drum kit, and a beat on the drum keys is unchanged.
+// offers drum tracks in the drum kit, and a beat on the drum keys is unchanged. In the
+// drum kit ↑ / ↓ tune the selected hits (the drum stays); the track header has the keys switch.
 import { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -163,7 +164,7 @@ test("Sound window: “Keys” switches drum kit ↔ pitch – one undo step, th
   assert.ok(s.view.low <= 36, `Ansicht nach Undo: ${JSON.stringify(s.view)}`);
 });
 
-test("agent: the drums describe the keys switch; by pitch the track transposes", async () => {
+test("agent: the drums describe the keys switch; the track pitch tunes the kit, by pitch it transposes", async () => {
   const list = await app.mcp("list_instruments", {});
   const drums = list.instrumente.find((i) => i.kind === "drums");
   const keys = drums.params.find((p) => p.key === "tasten");
@@ -171,13 +172,37 @@ test("agent: the drums describe the keys switch; by pitch the track transposes",
   assert.match(drums.description, /gestimmte Trommel/);
   const id = await drumsTrack([60]);
   await app.eval((id) => T.st.run({ type: "setTrack", trackId: id, patch: { pitchSemitones: 7 } }), id);
-  // drum kit: transposing would change the drum, so it does not apply – C4 stays a tom at C4
+  // drum kit: the key stays the drum (a tom at C4), the track pitch tunes it – +7 sounds at G4
   const kit = wavLeft((await app.mcp("export_project", { format: "wav", name: "Kit transponiert" })).path);
   await app.mcp("set_sound", { trackId: id, params: { tasten: 1 } });
   const pitched = wavLeft((await app.mcp("export_project", { format: "wav", name: "Tonhöhe transponiert" })).path);
   const [c4, g4] = [261.63, 392.0];
-  assert.ok(energyAt(kit, c4, 0) > 2 * energyAt(kit, g4, 0), `Schlagzeug: ${energyAt(kit, c4, 0)} vs ${energyAt(kit, g4, 0)}`);
+  assert.ok(energyAt(kit, g4, 0) > 2 * energyAt(kit, c4, 0), `Schlagzeug gestimmt +7: ${energyAt(kit, g4, 0)} vs ${energyAt(kit, c4, 0)}`);
   assert.ok(energyAt(pitched, g4, 0) > 2 * energyAt(pitched, c4, 0), `Tonhöhe +7: ${energyAt(pitched, g4, 0)} vs ${energyAt(pitched, c4, 0)}`);
+});
+
+test("drum kit: ↑ tunes the selected hits – the key stays the drum; the header switches to pitch", async () => {
+  const id = await drumsTrack([36, 38, 42, 46]);
+  await app.eval(async (id) => {
+    const t = T.st.snapshot.peek().project.tracks.find((x) => x.id === id);
+    if (t.view !== "notes") await T.st.run({ type: "setTrack", trackId: id, patch: { view: "notes" } });
+    T.st.showPanel("spuren");
+    const c = T.st.snapshot.peek().project.tracks.find((x) => x.id === id).clips[0];
+    T.pr.noteSel.value = { trackId: id, clipId: c.id, keys: [T.pr.noteKey(c.source.notes[0])] };
+    await T.sleep(250);
+  }, id);
+  await app.key("ArrowUp");
+  const first = () => app.eval((id) => T.st.snapshot.peek().project.tracks.find((t) => t.id === id).clips[0].source.notes[0], id);
+  let n = await first();
+  assert.equal(n.pitch, 36, "still the kick");
+  assert.equal(n.tune, 1, "tuned a semitone up");
+  assert.equal(await app.eval(() => T.st.snapshot.peek().undoLabel), "Trommelschläge stimmen (+1 Halbtöne)");
+  // the header's switch: by pitch – then ↑ transposes the key again
+  await app.clickOn(`.track-row[data-track-id="${id}"] .keys-mode [data-keys="1"]`);
+  await app.waitFor((id) => T.st.snapshot.peek().project.tracks.find((t) => t.id === id).instrument.params.tasten === 1, { what: "nach Tonhöhe" }, id);
+  await app.key("ArrowUp");
+  n = await first();
+  assert.equal(n.pitch, 37);
 });
 
 test("Rhythm window offers only drum tracks in the drum kit", async () => {
