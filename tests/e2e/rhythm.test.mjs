@@ -1,6 +1,7 @@
 // Rhythm window: genre patterns as a quick start, step grid as an
-// input aid. Draft → "Write to track" (new drums track with the
-// genre's sound), after that the grid edits the clip (one click = one
+// input aid. Without a clip the first pattern or step writes one at once
+// (new drums track with the genre's sound, or after the last clip of the
+// target), after that the grid edits the clip (one click = one
 // undo step); a selected drums clip is read, patterns
 // replace it, bars and swing change it; listening with a running column;
 // new drums; "Start with a beat" in the empty project; the same via agent.
@@ -33,16 +34,17 @@ const shown = () => app.eval(() => {
 });
 const step = (row, s) => app.clickOn(`.rh-step[data-row="${row}"][data-step="${s}"]`);
 
-test("genres and patterns: click loads the pattern into the grid, tempo can be adopted", async () => {
+test("genres and patterns: click puts the pattern in, tempo can be adopted", async () => {
   await app.reset();
   await openPanel();
   const genres = await app.eval(() => T.$$(".rh-genre").map((b) => b.textContent));
   assert.equal(genres.length, 14);
   assert.ok(genres.includes("House") && genres.includes("Latin / Afro-Cuban"));
-  assert.equal(await app.eval(() => T.$(".rh-badge").textContent), "Entwurf");
+  assert.equal(await app.eval(() => T.$(".rh-badge").textContent), "Neu");
   await genre("House");
   assert.deepEqual(await app.eval(() => T.$$(".rh-pattern").map((b) => b.dataset.name)), ["Classic House", "Deep House", "French House"]);
   await pattern("Classic House");
+  await app.waitFor(() => T.$(".rh-badge").textContent === "Clip", { what: "Clip angelegt und gebunden" });
   assert.deepEqual(await shown(), { kick: [0, 4, 8, 12], clap: [4, 12], hho: [2, 6, 10, 14] });
   assert.equal(await app.eval(() => T.$(".rh-pattern.on")?.dataset.name), "Classic House");
   assert.match(await app.eval(() => T.$(".rh-about").textContent), /Classic House:/);
@@ -51,20 +53,19 @@ test("genres and patterns: click loads the pattern into the grid, tempo can be a
   await app.clickOn(".rh-tempo-btn");
   await app.waitFor(() => T.st.snapshot.peek().project.tempoBpm === 124, { what: "Tempo 124" });
   assert.equal(await app.eval(() => T.$(".rh-tempo-btn").hidden), true);
-  // Step in the draft: the pattern's highlight disappears
+  // A step changes the clip: the pattern's highlight disappears, and comes back with the step undone
   await step("rim", 3);
-  assert.deepEqual((await shown()).rim, [3]);
-  assert.equal(await app.eval(() => T.$(".rh-pattern.on")), null);
+  await app.waitFor(() => T.$('.rh-step[data-row="rim"][data-step="3"]')?.classList.contains("on") && !T.$(".rh-pattern.on"), { what: "Rim gesetzt, kein Muster" });
   await step("rim", 3);
-  assert.equal(await app.eval(() => T.$(".rh-pattern.on")?.dataset.name), "Classic House");
+  await app.waitFor(() => T.$(".rh-pattern.on")?.dataset.name === "Classic House", { what: "wieder Classic House" });
 });
 
-test("write to track: new drum track with genre sound, afterwards the grid edits the clip", async () => {
+test("pattern without a clip: new drum track with genre sound at once, afterwards the grid edits the clip", async () => {
   await app.reset();
   await openPanel();
+  assert.equal(await app.eval(() => T.$(".rh-write")), null, "kein Schreiben-Knopf mehr");
   await genre("Trap");
   await pattern("Trap");
-  await app.clickOn(".rh-write");
   const sel = await app.waitFor(() => T.st.selection.peek()?.clipId ?? null, { what: "neuer Clip ausgewählt" });
   const p = await proj();
   assert.equal(p.tracks.length, 1);
@@ -77,7 +78,7 @@ test("write to track: new drum track with genre sound, afterwards the grid edits
   assert.equal(clip.source.lengthBeats, 4);
   assert.equal(clip.source.notes.filter((n) => n.pitch === 39).length, 1, "ein Clap auf der 3");
   await app.waitFor(() => T.$(".rh-badge").textContent === "Clip", { what: "Raster gebunden" });
-  assert.equal(await app.eval(() => T.$(".rh-write").hidden), true);
+  assert.equal(await app.eval(() => T.$(".rh-target").hidden), true, "Ziel nur ohne Clip");
   // Setting a step = note in the clip, one undo step
   const n0 = clip.source.notes.length;
   await step("cow", 6).catch(async () => {
@@ -91,6 +92,18 @@ test("write to track: new drum track with genre sound, afterwards the grid edits
   await app.eval(() => T.st.act(window.__TAURI__.core.invoke("undo")));
   await app.waitFor((id, n0) => T.st.snapshot.peek().project.tracks.find((t) => t.id === id).clips[0].source.notes.length === n0, { what: "zurück" }, t.id, n0);
   await app.waitFor(() => !T.$('.rh-step[data-row="cow"][data-step="6"]')?.classList.contains("on"), { what: "Raster folgt dem Rückgängig" });
+  // Nothing selected: a single step starts a "Beat" clip after the last clip of the drum track
+  await app.eval(() => (T.st.selection.value = null));
+  await app.waitFor(() => T.$(".rh-badge").textContent === "Neu" && !T.$(".rh-target").hidden, { what: "wieder neu" });
+  assert.equal(await app.eval(() => T.$(".rh-target").value), String(t.id));
+  await step("kick", 0);
+  await app.waitFor((id) => T.st.snapshot.peek().project.tracks.find((t) => t.id === id).clips.length === 2, { what: "zweiter Clip" }, t.id);
+  const beat = (await track(t.id)).clips[1];
+  assert.equal(beat.name, "Beat");
+  assert.equal(beat.startBeats, 4, "nach dem ersten Clip");
+  assert.deepEqual(beat.source.notes.map((n) => [n.pitch, n.startBeats]), [[36, 0]]);
+  assert.equal((await proj()).tracks.length, 1, "keine neue Spur");
+  assert.equal(await app.eval(() => T.st.selection.peek()?.clipId), beat.id);
 });
 
 test("selected drum clip: read, pattern replaces it, bars and swing change it", async () => {
@@ -159,6 +172,7 @@ test("listen: plays at the project tempo, the column follows along, stop ends it
   await openPanel();
   await genre("House");
   await pattern("Classic House");
+  const sel = await app.waitFor(() => T.$(".rh-badge").textContent === "Clip" && T.st.selection.peek(), { what: "Clip angelegt" });
   // Intercept the preview (without audio): record the arguments, report a duration of 1.2 s
   await app.eval(() => {
     window.__rh = [];
@@ -175,9 +189,7 @@ test("listen: plays at the project tempo, the column follows along, stop ends it
   try {
     await app.clickOn(".rh-play");
     const args = await app.eval(() => window.__rh[0]);
-    assert.equal(args.grid.steps, 16);
-    assert.deepEqual(args.grid.rows.kick, [0, 4, 8, 12]);
-    assert.equal(args.sound, "House", "ohne Spur mit dem Klang des Genres");
+    assert.deepEqual([args.trackId, args.clipId, args.grid], [sel.trackId, sel.clipId, null], "spielt den Clip in seiner Spur");
     await app.waitFor(() => T.$(".rh-step.now"), { what: "laufende Spalte" });
     assert.match(await app.eval(() => T.$(".rh-play").textContent), /Stopp/);
     await app.clickOn(".rh-play");

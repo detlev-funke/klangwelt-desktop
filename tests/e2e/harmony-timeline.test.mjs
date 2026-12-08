@@ -1,7 +1,8 @@
 // Harmony in the timeline and the circle of fifths: chord progression of the piece with
 // key and breaks (band in the ruler, can be toggled, appears when working in the
-// Harmony window), the progression follows the playhead, new chords go straight into
-// the track – inserted (everything after them moves back) or overwriting what follows.
+// Harmony window), the progression is the chord clip at the playhead and its picked chord
+// follows the playhead, new chords go straight into the track – inserted after the picked
+// one: the chords after it move back, only in the chord track.
 import { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { startApp, makeTest, sleep } from "./harness.mjs";
@@ -12,6 +13,8 @@ before(async () => {
   app = await startApp();
   await app.eval(async () => {
     T.st.showPanel("harmonie");
+    await T.waitFor(() => T.$(".hc-more"), 10000);
+    T.$(".hc-more").open = true;
     await T.waitFor(() => T.$$(".hc-cell").length === 36, 10000);
     T.hl = await import("./harmonyline.js");
   });
@@ -91,54 +94,42 @@ test("working in the harmony window shows the band, leaving hides it again", asy
   await app.waitFor(() => !T.hl.harmonyFocus.peek(), { what: "Fokus weg", timeout: 3000 });
 });
 
-test("the course follows the playback position – it stays when setting the cursor and when switching off", async () => {
+test("the progression is the chord clip at the playhead – its picked chord follows the playback position, stays when switched off", async () => {
+  const cur = () => app.eval(() => T.$(".hc-strip .hc-chip.cur b")?.textContent ?? null);
   await seekBeat(13); // in the G7
-  await app.waitFor(() => T.$$(".hc-chips .hc-chip b").map((b) => b.textContent).at(-1) === "G7", { what: "Verlauf endet mit G7" });
-  assert.deepEqual(await sketch(), ["C", "a", "Fis", "G7"]);
+  await app.waitFor(() => T.$(".hc-strip .hc-chip.cur b")?.textContent === "G7", { what: "G7 gewählt" });
+  // the whole clip, nothing selected in the timeline
+  assert.deepEqual(await sketch(), ["C", "a", "Fis", "G7", "C"]);
   await seekBeat(5); // in the a
-  await app.waitFor(() => T.$$(".hc-chips .hc-chip b").map((b) => b.textContent).at(-1) === "a", { what: "Verlauf endet mit a" });
-  assert.deepEqual(await sketch(), ["C", "a"]);
+  await app.waitFor(() => T.$(".hc-strip .hc-chip.cur b")?.textContent === "a", { what: "a gewählt" });
   // switched off: stays put
   await app.eval(() => T.$(".hc-follow input").click());
   await seekBeat(13);
   await sleep(400);
-  assert.deepEqual(await sketch(), ["C", "a"]);
+  assert.equal(await cur(), "a");
   await app.eval(() => T.$(".hc-follow input").click());
-  await app.waitFor(() => T.$$(".hc-chips .hc-chip b").map((b) => b.textContent).at(-1) === "G7", { what: "wieder G7" });
+  await app.waitFor(() => T.$(".hc-strip .hc-chip.cur b")?.textContent === "G7", { what: "wieder G7" });
 });
 
-test("insert makes room (everything after it moves back), overwrite replaces what follows", async () => {
+test("“+” puts chords in after the picked one: the chords after it move back – only in the chord track, the melody stays", async () => {
   await setup();
   await seekBeat(13); // continue writing after G7
-  await app.waitFor(() => T.$$(".hc-chips .hc-chip b").map((b) => b.textContent).at(-1) === "G7", { what: "G7 am Cursor" });
+  await app.waitFor(() => T.$(".hc-strip .hc-chip.cur b")?.textContent === "G7", { what: "G7 am Cursor" });
   await app.waitFor(() => T.$$(".hc-path .btn.blue").length > 0, { what: "Wege zum Schluss" });
+  // no switch between inserting and overwriting any more
+  assert.equal(await app.eval(() => T.$(".hc-mode")), null);
   // "+" on the first path to a cadence: its chords go straight into the track after the G7
-  const append = async () => {
-    const n = await app.eval(() => T.$(".hc-path").querySelectorAll(".hc-pchip:not(.from) b").length);
-    await app.eval(() => T.$$(".hc-path .btn.blue")[0].click());
-    return n;
-  };
-  assert.equal(await app.eval(() => T.$(".hc-mode .seg-btn.on").dataset.mode), "einfuegen", "Standard: Einfügen");
+  const fresh = await app.eval(() => T.$(".hc-path").querySelectorAll(".hc-pchip:not(.from) b").length);
   const before = await chordStarts();
-  let fresh = await append();
-  await app.waitFor((n) => T.st.snapshot.peek().project.tracks.find((t) => t.name === "Melodie").clips[0].source.notes[0].startBeats === 16 + 4 * n, { what: "Melodie rückt nach hinten" }, fresh);
-  assert.equal(await melodyNote(), 16 + 4 * fresh);
+  await app.eval(() => T.$$(".hc-path .btn.blue")[0].click());
+  await app.waitFor((n) => {
+    const t = T.st.snapshot.peek().project.tracks.find((t) => t.name === "Akkorde");
+    return new Set(t.clips.flatMap((c) => c.source.notes.map((n) => c.startBeats + n.startBeats))).size === n;
+  }, { what: "Akkorde eingefügt" }, before.length + fresh);
   const after = await chordStarts();
-  assert.equal(after.length, before.length + fresh, "Akkorde eingefügt, keiner ersetzt");
   assert.ok(after.includes(16 + 4 * fresh), "das letzte C ist mitgerückt");
-  assert.match(await app.eval(() => T.st.snapshot.peek().undoLabel), /einfügen/);
-  // back and replace: melody stays, the C at 16 is overwritten
-  await app.eval(() => T.st.act(window.__TAURI__.core.invoke("undo")));
-  await app.waitFor(() => T.st.snapshot.peek().project.tracks.find((t) => t.name === "Melodie").clips[0].source.notes[0].startBeats === 16, { what: "zurück" });
-  await seekBeat(13);
-  // now the progression is the chord clip: the G7 at the cursor is its current chord
-  await app.waitFor(() => T.$(".hc-chip.cur b")?.textContent === "G7", { what: "wieder G7 am Cursor" });
-  await app.clickOn(".hc-mode .seg-btn[data-mode=ersetzen]");
-  fresh = await append();
-  await app.waitFor(() => /schreiben/.test(T.st.snapshot.peek().undoLabel ?? ""), { what: "geschrieben" });
-  await app.clickOn(".hc-mode .seg-btn[data-mode=einfuegen]");
   assert.equal(await melodyNote(), 16, "Melodie bleibt stehen");
-  assert.equal((await chordStarts()).length, before.length - 1 + fresh, "das letzte C wurde ersetzt");
+  assert.match(await app.eval(() => T.st.snapshot.peek().undoLabel), /einfügen/);
 });
 
 test("agent: mood and breaks in analyze_harmony, write_chords with mode einfuegen", async () => {
@@ -148,7 +139,9 @@ test("agent: mood and breaks in analyze_harmony, write_chords with mode einfuege
   assert.equal(fis.bruch, "out of key"); // agent-facing, untranslated key
   assert.ok(a.akkorde.every((c) => typeof c.stimmung === "string"));
   await app.mcp("write_chords", { chords: ["d", "G7"], key: "C-Dur", beatsPerChord: 4, startBeats: 16, mode: "einfuegen" });
-  assert.equal(await melodyNote(), 24, "Melodie um zwei Takte nach hinten");
+  // room in the chord track only: the last C moves back by two bars, the melody stays
+  assert.ok((await chordStarts()).includes(24), "das letzte C ist mitgerückt");
+  assert.equal(await melodyNote(), 16, "Melodie bleibt stehen");
 });
 
 test("no errors in the window", () => {

@@ -206,16 +206,15 @@ test("intro tour: yellow button on the empty page, demo content in every window,
         spurenH: T.$("main.workspace").closest(".dk-stack").getBoundingClientRect().height,
         untenH: T.$("kw-panel[tab=clip]").closest(".dk-stack").getBoundingClientRect().height,
         harmonieW: T.$("kw-panel[tab=harmonie]").closest(".dk-stack").getBoundingClientRect().width,
-        hcCols: getComputedStyle(T.$("kw-panel[tab=harmonie] .hc-body")).gridTemplateColumns.split(" ").length,
-        zirkelSichtbar: (() => {
-          const c = T.$("kw-panel[tab=harmonie] .hc-circle")?.getBoundingClientRect();
+        melodieSichtbar: (() => {
+          const c = T.$("kw-panel[tab=harmonie] .hc-accompany")?.getBoundingClientRect();
           const box = T.$("kw-panel[tab=harmonie] .tab-body").getBoundingClientRect();
-          return !!c && c.top >= box.top - 2 && c.bottom <= box.bottom + 2 && c.height > 200;
+          return !!c && c.height > 0 && c.top >= box.top - 2 && c.bottom <= box.bottom + 2;
         })(),
-        wegeSichtbar: (() => {
-          const c = T.$("kw-panel[tab=harmonie] .hc-paths")?.getBoundingClientRect();
-          const box = T.$("kw-panel[tab=harmonie]").closest(".dk-stack").getBoundingClientRect();
-          return !!c && c.height > 0 && c.top < box.bottom - 20 && c.bottom > box.top;
+        folgeSichtbar: (() => {
+          const c = T.$("kw-panel[tab=harmonie] .hc-sketch .hc-chips")?.getBoundingClientRect();
+          const box = T.$("kw-panel[tab=harmonie] .tab-body").getBoundingClientRect();
+          return !!c && c.height > 0 && c.top >= box.top - 2 && c.bottom <= box.bottom + 2;
         })(),
         katalog: T.$("kw-panel[tab=bibliothek] .lib-catalog") ? !T.$("kw-panel[tab=bibliothek] .lib-catalog").hidden : false,
         klangLinks: T.$("kw-panel[tab=klang] .snd-main")?.getBoundingClientRect().width ?? 0,
@@ -237,11 +236,10 @@ test("intro tour: yellow button on the empty page, demo content in every window,
     const x = by(t);
     assert.ok(x.untenH > x.spurenH * 1.3, `${t}: unten vergrößert (${Math.round(x.untenH)} zu ${Math.round(x.spurenH)})`);
   }
-  // Harmony: wide enough for two columns, the cadences are visible
+  // Harmony: wide, the harmony for the melody and the progression at the top in view
   assert.ok(by("Harmonie").harmonieW >= 700, `Harmonie breit: ${Math.round(by("Harmonie").harmonieW)} px`);
-  assert.equal(by("Harmonie").hcCols, 2, "Zirkel links, Fortsetzungen und Kadenzen rechts");
-  assert.ok(by("Harmonie").wegeSichtbar, "Wege zum Schluss sichtbar");
-  assert.ok(by("Harmonie").zirkelSichtbar, "Quintenzirkel ganz zu sehen");
+  assert.ok(by("Harmonie").melodieSichtbar, "„Harmonie erzeugen“ zu sehen");
+  assert.ok(by("Harmonie").folgeSichtbar, "Folge zu sehen");
   // Library: download overview open – closed again in the next step
   assert.ok(by("Bibliothek").katalog, "Download-Übersicht offen");
   assert.equal(by("Fuge").katalog, false, "danach wieder zu");

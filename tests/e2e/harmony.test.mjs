@@ -1,5 +1,7 @@
 // Harmony: circle of fifths, suggestions with key, legend, paths to the ending,
 // cadence cards (+ straight into the track, four-part, every chord a unit), minor, agent.
+// Circle, paths and cadences are folded away under "Circle of fifths, paths and cadences" –
+// opened here once (remembered on this device).
 import { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { startApp, makeTest, sleep } from "./harness.mjs";
@@ -10,6 +12,8 @@ before(async () => {
   app = await startApp();
   await app.eval(async () => {
     T.st.showPanel("harmonie");
+    await T.waitFor(() => T.$(".hc-more"), 10000);
+    T.$(".hc-more").open = true;
     await T.waitFor(() => T.$$(".hc-cell").length === 36 && T.$$(".hc-path").length > 0, 10000);
   });
 });
@@ -228,36 +232,25 @@ test("paths to the cadence: transition probability from the library is visible u
   });
 });
 
-test("wide harmony window: paths to the cadence on the right, the circle stays put when scrolling", async () => {
+test("circle of fifths, paths and cadences fold away – remembered; wide they sit side by side", async () => {
   await app.eval(() => T.st.showPanel("harmonie"));
   await app.waitFor(() => T.$$("kw-panel[tab=harmonie] .hc-path").length > 0, { what: "Wege" });
-  // narrow (default on the right): paths below the circle
-  const narrow = await app.eval(() => ({ cols: getComputedStyle(T.$(".hc-body")).gridTemplateColumns.split(" ").length, inLeft: !!T.$(".hc-left .hc-paths") }));
-  if (narrow.cols === 1) assert.equal(narrow.inLeft, true, "schmal: Wege links unter dem Zirkel");
-  // make it wide: the window floating and large
+  // folded: the circle takes no room, the choice is remembered on this device
+  await app.clickOn(".hc-more > summary");
+  await app.waitFor(() => !T.$(".hc-more").open, { what: "eingeklappt" });
+  assert.equal(await app.eval(() => T.$(".hc-circle").checkVisibility()), false, "circle not shown");
+  assert.equal(await app.eval(() => localStorage.getItem("klangwelt.harmonie.mehr")), null);
+  await app.clickOn(".hc-more > summary");
+  await app.waitFor(() => T.$(".hc-more").open && T.$(".hc-circle").checkVisibility() && T.$(".hc-circle").getBoundingClientRect().height > 100, { what: "aufgeklappt" });
+  assert.equal(await app.eval(() => localStorage.getItem("klangwelt.harmonie.mehr")), "1");
+  // wide: the circle on the left, paths and cadences beside it
   await app.eval(() => {
-    const panel = T.$("kw-panel[tab=harmonie]");
-    panel.style.width = "980px";
+    T.$("kw-panel[tab=harmonie]").style.width = "980px";
   });
-  await app.waitFor(() => !!T.$(".hc-side .hc-paths"), { what: "Wege rechts" });
-  const wide = await app.eval(() => {
-    const body = T.$("kw-panel[tab=harmonie] .tab-body");
-    const before = T.$(".hc-circle").getBoundingClientRect().top;
-    body.scrollTop = 300;
-    return new Promise((res) => requestAnimationFrame(() => res({
-      cols: getComputedStyle(T.$(".hc-body")).gridTemplateColumns.split(" ").length,
-      sticky: getComputedStyle(T.$(".hc-left")).position,
-      moved: Math.abs(T.$(".hc-circle").getBoundingClientRect().top - before),
-      scrolled: body.scrollTop,
-    })));
-  });
-  assert.equal(wide.cols, 2);
-  assert.equal(wide.sticky, "sticky");
-  if (wide.scrolled > 50) assert.ok(wide.moved < wide.scrolled, `Zirkel bleibt stehen (${wide.moved} px bei ${wide.scrolled} px Scrollen)`);
-  // narrow again: paths back below the circle
+  await app.waitFor(() => getComputedStyle(T.$(".hc-more-body")).gridTemplateColumns.split(" ").length === 2, { what: "zwei Spalten" });
+  const r = await app.eval(() => ({ circle: T.$(".hc-circle").getBoundingClientRect().right, paths: T.$(".hc-paths").getBoundingClientRect().left }));
+  assert.ok(r.paths >= r.circle - 1, JSON.stringify(r));
   await app.eval(() => {
-    T.$("kw-panel[tab=harmonie] .tab-body").scrollTop = 0;
     T.$("kw-panel[tab=harmonie]").style.width = "";
   });
-  if (narrow.cols === 1) await app.waitFor(() => !!T.$(".hc-left .hc-paths"), { what: "Wege wieder links" });
 });
