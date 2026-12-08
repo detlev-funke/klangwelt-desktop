@@ -97,11 +97,12 @@ test("agent: the second movement goes after the first on the same tracks; undo t
   const part = await app.mcp("import_library_score", { doc: docs[1], voices: ["Viola 2"], fromBar: 2, toBar: 3, startBeats: 24 });
   assert.equal(part.tracks[0].track, `${SEXTET[1].title} – Viola 2 (T. 2–3)`);
   assert.equal(part.tracks[0].notes, 8);
+  // the window gets the new state a moment after the agent's answer
   await app.mcp("undo");
   await app.mcp("undo");
-  assert.ok((await tracks()).every((t) => t.clips.length === 1));
+  await app.waitFor(() => T.st.snapshot.peek().project.tracks.every((t) => t.clips.length === 1), { what: "one clip per track again" });
   await app.mcp("undo");
-  assert.equal((await tracks()).length, 0);
+  await app.waitFor(() => T.st.snapshot.peek().project.tracks.length === 0, { what: "no tracks" });
 });
 
 test("no errors in the window", () => {
