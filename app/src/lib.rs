@@ -241,6 +241,10 @@ pub fn background_mode() -> bool {
 fn show_in_background(w: &tauri::WebviewWindow) {
     let _ = w.set_skip_taskbar(true);
     let _ = w.set_position(tauri::PhysicalPosition::new(-24000, -24000));
+    // As large as the viewport the e2e harness emulates (1600 × 1000): the WebView drops
+    // input beyond its real size, so with the default 1440 × 900 the wheel never reached
+    // anything in the bottom 100 pixels of the page (the library's note roll).
+    let _ = w.set_size(tauri::LogicalSize::new(1600.0, 1000.0));
     #[cfg(windows)]
     if let Ok(hwnd) = w.hwnd() {
         #[link(name = "user32")]
